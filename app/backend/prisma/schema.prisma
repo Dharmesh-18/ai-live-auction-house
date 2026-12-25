@@ -1,0 +1,114 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SELLER
+  BIDDER
+  ADMIN
+}
+
+enum AuctionStatus {
+  DRAFT
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum AlertStatus {
+  OPEN
+  DISMISSED
+  CONFIRMED
+}
+
+model User {
+  id          String       @id @default(uuid())
+  email       String       @unique
+  name        String
+  role        Role         @default(BIDDER)
+  isSuspended Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+
+  listings    Auction[]    @relation("SellerAuctions")
+  wonAuctions Auction[]    @relation("WinnerAuctions")
+  bids        Bid[]
+  fraudAlerts FraudAlert[]
+}
+
+model Auction {
+  id               String        @id @default(uuid())
+  title            String
+  description      String
+  category         String
+  imageUrl         String?
+  sellerId         String
+  seller           User          @relation("SellerAuctions", fields: [sellerId], references: [id])
+
+  startingPrice    Int           // in smallest currency unit (e.g. cents / paise)
+  reservePrice     Int           // hidden minimum acceptable price
+  minIncrement     Int           @default(100)
+  currentPrice     Int
+  currentWinnerId  String?
+  currentWinner    User?         @relation("WinnerAuctions", fields: [currentWinnerId], references: [id])
+
+  status           AuctionStatus @default(LIVE)
+  startsAt         DateTime      @default(now())
+  endsAt           DateTime
+  maxEndsAt        DateTime      // Hard cap for anti-sniping extensions
+  extensionCount   Int           @default(0)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  bids             Bid[]
+  fraudAlerts      FraudAlert[]
+
+  @@index([status, endsAt])
+}
+
+model Bid {
+  id           String   @id @default(uuid())
+  auctionId    String
+  auction      Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  bidderId     String
+  bidder       User     @relation(fields: [bidderId], references: [id])
+
+  amountCents  Int      // Actual visible bid placed
+  maxBidCents  Int      // Secret proxy ceiling for auto-bidding
+  isAutoBid    Boolean  @default(false)
+  isCancelled  Boolean  @default(false)
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  @@index([auctionId, createdAt])
+  @@index([bidderId])
+}
+
+model FraudAlert {
+  id          String      @id @default(uuid())
+  auctionId   String
+  auction     Auction     @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  suspectId   String
+  suspect     User        @relation(fields: [suspectId], references: [id])
+  reason      String
+  score       Float       // 0.0 to 1.0 confidence score
+  status      AlertStatus @default(OPEN)
+  createdAt   DateTime    @default(now())
+
+  @@index([auctionId, status])
+}
+
+model SoldItem {
+  id         String   @id @default(uuid())
+  title      String
+  category   String
+  condition  String
+  soldPrice  Int
+  createdAt  DateTime @default(now())
+
+  @@index([category])
+}
